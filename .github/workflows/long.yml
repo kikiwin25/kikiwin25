@@ -2,14 +2,14 @@ name: Long audio story automation
 
 on:
   schedule:
-    # One ~15-minute audio story a day, starts 10:00 Marrakesh (= 09:00 UTC,
-    # UTC+1). GitHub queue delay then pushes the upload to the afternoon or
-    # evening — never late at night.
+    # One ~15-minute audio story a day, starts 06:00 Marrakesh (= 05:00 UTC,
+    # UTC+1). The GitHub queue delay (~8-13 h) then lands the upload in the
+    # afternoon window 14:30-19:30 local — never at night.
     # Uploads >15 min require the channel to be
     # verified at https://www.youtube.com/verify — do this once, by hand.
     # NOTE: GitHub scheduled workflows can drift ~15 min and are paused after
     # 60 days of repo inactivity; the daily state commits prevent that.
-    - cron: "0 9 * * *"
+    - cron: "0 5 * * *"
   workflow_dispatch:
     inputs:
       topic:
