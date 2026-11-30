@@ -2,11 +2,14 @@ name: YouTube Shorts automation
 
 on:
   schedule:
-    # One short a day (Marrakesh = UTC+1): 11:00 local time. GitHub queue
-    # delay then pushes the upload to the afternoon — never late at night.
-    # NOTE: GitHub scheduled workflows can drift ~15 min and are paused after
-    # 60 days of repo inactivity; the daily state commits prevent that.
-    - cron: "0 10 * * *"
+    # Three shorts a day (Marrakesh = UTC+1): 07:00, 07:15 and 07:30 local.
+    # The GitHub queue delay (~8-13 h) then lands all three videos in the
+    # afternoon/evening window 15:00-20:45 local — never at night.
+    # NOTE: GitHub scheduled workflows are paused after 60 days of repo
+    # inactivity; the daily state commits prevent that.
+    - cron: "0 6 * * *"
+    - cron: "15 6 * * *"
+    - cron: "30 6 * * *"
   workflow_dispatch:
     inputs:
       topic:
