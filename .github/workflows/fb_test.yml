@@ -8,7 +8,7 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-latest   # ffmpeg is preinstalled
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
@@ -17,14 +17,15 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install requests only (no heavy deps)
-        run: pip install requests
+      - name: Install requests + bundled ffmpeg (no AI quota used)
+        run: pip install requests imageio-ffmpeg
 
-      - name: Build tiny test video (no AI quota used)
+      - name: Build tiny test video
         run: |
           mkdir -p outputs/fb_test
           echo '{"title": "فيديو تجربة — سيُحذف", "description": "اختبار النشر التلقائي على صفحة قصص النور"}' > outputs/fb_test/script.json
-          ffmpeg -y -f lavfi -i testsrc=duration=20:size=720x1280:rate=30 -pix_fmt yuv420p outputs/fb_test/final.mp4
+          FF=$(python -c "import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())")
+          "$FF" -y -f lavfi -i testsrc=duration=20:size=720x1280:rate=30 -pix_fmt yuv420p outputs/fb_test/final.mp4
 
       - name: Upload to Facebook Page
         env:
