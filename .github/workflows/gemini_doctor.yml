@@ -1,0 +1,63 @@
+name: Gemini models doctor
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: List models + test text/TTS (key stays masked)
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          pip install --quiet requests
+          python - << 'PYEOF'
+          import os, requests
+          key = os.environ["GEMINI_API_KEY"]
+          H = {"x-goog-api-key": key}
+
+          print("== 1) models this key can see ==")
+          r = requests.get("https://generativelanguage.googleapis.com/v1beta/models",
+                           headers=H, timeout=60)
+          print("ListModels HTTP", r.status_code)
+          if r.status_code != 200:
+              print(r.text[:300]); raise SystemExit(1)
+          for m in r.json().get("models", []):
+              n = m.get("name", "")
+              if any(t in n for t in ("flash", "tts", "image")):
+                  print("  ", n, "|", ",".join(m.get("supportedGenerationMethods", [])))
+
+          print("== 2) text model tests ==")
+          for model in ("gemini-3.8-flash", "gemini-2.5-flash"):
+              b = {"contents": [{"parts": [{"text": "say: test"}]}]}
+              rr = requests.post(
+                  f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                  headers=H, json=b, timeout=120)
+              err = rr.json().get("error", {}).get("message", "")
+              print(f"TEXT {model}: HTTP {rr.status_code} {err[:100]}")
+
+          print("== 3) TTS model + voice tests ==")
+          for model in ("gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts",
+                        "gemini-2.5-flash-preview-tts"):
+              for voice in ("charon", "Iapetus"):
+                  b = {"contents": [{"parts": [{"text": "say: test"}]}],
+                       "generationConfig": {"responseModalities": ["AUDIO"],
+                                            "speechConfig": {"voiceConfig":
+                                              {"prebuiltVoiceConfig": {"voiceName": voice}}}}}
+                  rr = requests.post(
+                      f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                      headers=H, json=b, timeout=120)
+                  err = rr.json().get("error", {}).get("message", "")
+                  print(f"TTS {model} + {voice}: HTTP {rr.status_code} {err[:100]}")
+          PYEOF
