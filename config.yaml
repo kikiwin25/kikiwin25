@@ -65,7 +65,7 @@ music:
   volume: 0.08
 
 limits:
-  gemini_text_model: "gemini-3.8-flash"
+  gemini_text_model: "gemini-3.8-flash-lite"   # lite = same family, less crowded (3.8-flash = 503 high demand at peak)
   gemini_image_model: "gemini-2.5-flash-image"
   gemini_tts_model: "gemini-2.5-flash-preview-tts"
   max_images: 3
