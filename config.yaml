@@ -26,15 +26,15 @@ video:
 tts:
   # Voice provider: "elevenlabs" (most natural, incl. Arabic, 1 request/video,
   # word-exact caption timing) or "gemini" (Google AI, batched 3 req/video).
-  # If ElevenLabs fails or is out of quota, Gemini is used automatically.
-  provider: "elevenlabs"
-  # ElevenLabs voice (works for Arabic via the multilingual model):
+  # 2026-12-01: switched to "gemini" — ElevenLabs free credits exhausted
+  # (705 credits/short vs 10k/month); Gemini paid tier ~$8-10/month total.
+  provider: "gemini"
+  # ElevenLabs voice (kept for reference / easy switch back):
   #   pNInz6obpgDQGcFmaJgB = Adam (deep male) | 21m00Tcm4TlvDq8ikWAM = Rachel
-  #   Pick any voice from elevenlabs.io -> Voice Library and copy its ID.
   elevenlabs_voice_id: "pNInz6obpgDQGcFmaJgB"
   # eleven_multilingual_v2 = best quality | eleven_turbo_v2_5 = faster/cheaper
   elevenlabs_model: "eleven_multilingual_v2"
-  # Gemini fallback voice:
+  # Gemini voice for the Shorts (male, clear MSA Arabic):
   voice: "charon"
   style: "a confident, energetic narrator speaking clear Modern Standard Arabic (فصحى)"
   gap_seconds: 0.18           # pause between batches (gemini provider)
@@ -71,11 +71,11 @@ limits:
   max_images: 3
   max_sentences: 14
 
-# ---- Long audio story (starts 17:00 Marrakesh, see .github/workflows/long.yml) ----
+# ---- Long audio story (starts 06:00 Marrakesh, see .github/workflows/long.yml) ----
 long:
   enabled: true           # ON — requires the phone verification at youtube.com/verify
   scenes: 18              # one visual scene per chapter (~50 s each)
-  tts_chunks: 3           # Gemini TTS requests per story (free quota = 10/day)
+  tts_chunks: 3           # Gemini TTS requests per story (paid tier now)
   tts_gap_seconds: 0.15   # calmer pacing than the Shorts (0.18)
   voice: "Iapetus"        # calm, CLEAR male narrator voice (Gemini)
   style: "a calm, deep male documentary narrator speaking clear Modern Standard Arabic (الفصحى)"
