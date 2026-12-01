@@ -1,11 +1,14 @@
-"""Post a finished video to a Facebook Page (Graph API, resumable upload).
+"""Post a finished video to a Facebook Page (Graph API).
 
     python -m shorts.fb outputs/<workdir>/final.mp4
 
 Caption comes from the sibling script.json (shorts) or story.json (long).
 FB_PAGE_ID / FB_PAGE_TOKEN are repository Secrets (token = system user).
-The system-user token is exchanged for a PAGE token at runtime: publishing
-videos requires the Page token. PUBLIC visibility, always.
+Flow per the current Meta docs ("Publish with the Video API"):
+  1. exchange the system-user token for a PAGE token
+  2. upload the file via the Resumable Upload API  -> file handle
+  3. publish it on the Page with the handle (graph-video host)
+PUBLIC visibility, always.
 """
 from __future__ import annotations
 
@@ -15,6 +18,7 @@ from pathlib import Path
 import requests
 
 API = "https://graph.facebook.com/v23.0"
+VIDEO_API = "https://graph-video.facebook.com/v23.0"
 CHUNK = 8 * 1024 * 1024   # 8 MB per transfer request
 TRIES = 3
 WAIT = 3
@@ -49,11 +53,11 @@ def _graph(url: str, params: dict) -> dict:
     raise SystemExit(f"[x] Facebook GET failed: {last}")
 
 
-def _post(url: str, params: dict, data: bytes | None = None) -> dict:
+def _post_form(url: str, data: dict) -> dict:
     last = "unknown error"
     for attempt in range(1, TRIES + 1):
         try:
-            r = requests.post(url, params=params, data=data, timeout=600)
+            r = requests.post(url, data=data, timeout=600)
             payload = r.json()
             if r.status_code in (200, 201) and "error" not in payload:
                 return payload
@@ -75,57 +79,73 @@ def main() -> int:
 
     page_id = os.environ.get("FB_PAGE_ID", "").strip()
     token = os.environ.get("FB_PAGE_TOKEN", "").strip()
+    app_id = os.environ.get("FB_APP_ID", "").strip() or "29637948309175371"
     if not page_id or not token:
         print("  [fb] FB_PAGE_ID / FB_PAGE_TOKEN not set - skipping Facebook.")
         return 0
 
-    # 0) diagnostics: which permissions are granted on this token
-    perms = _graph(f"{API}/me/permissions", {"access_token": token}).get("data", [])
-    ok = {p["permission"] for p in perms if p.get("status") == "granted"}
-    print(f"  [fb] perms granted: {sorted(ok & {'pages_show_list', 'pages_read_engagement', 'pages_manage_posts'})}")
-
-    # 1) exchange the system-user token for a PAGE token (videos require it)
+    # 1) PAGE token (videos require it) — also validates the page id
     info = _graph(f"{API}/{page_id}", {"access_token": token, "fields": "name,access_token"})
     page_token = info.get("access_token") or token
     print(f"  [fb] page token ready for '{info.get('name', page_id)}'")
 
-    base = {"access_token": page_token}
-    url = f"{API}/{page_id}/videos"
     size = video.stat().st_size
     title, desc = _caption(video)
-    print(f"  [fb] uploading {video.name} ({size / 1048576:.1f} MB) to page {page_id}")
+    print(f"  [fb] uploading {video.name} ({size / 1048576:.1f} MB) via resumable API")
 
-    # 2) start
-    started = _post(url, {**base, "upload_phase": "start", "file_size": str(size)})
-    session_id = started["upload_session_id"]
-    video_id = started["video_id"]
-    print(f"  [fb] session {session_id} (video {video_id})")
+    # 2) start an upload session (Resumable Upload API)
+    started = _graph(f"{API}/{app_id}/uploads", {
+        "access_token": token, "file_name": video.name,
+        "file_length": str(size), "file_type": "video/mp4"})
+    session = started["id"]          # "upload:<SESSION_ID>"
+    print(f"  [fb] session {session}")
 
-    # 3) transfer chunk by chunk
-    offset = int(started.get("start_offset", 0))
-    with video.open("rb") as fh:
-        while True:
+    # 3) transfer the file, chunk after chunk
+    handle = ""
+    offset = 0
+    while True:
+        with video.open("rb") as fh:
             fh.seek(offset)
             chunk = fh.read(CHUNK)
-            if not chunk:
-                break
-            res = _post(url, {**base, "upload_session_id": session_id,
-                              "start_offset": str(offset),
-                              "upload_phase": "transfer"}, data=chunk)
-            offset = int(res.get("end_offset", offset + len(chunk)))
-            print(f"  [fb]   {min(offset, size) / size * 100:5.1f}%")
+        if not chunk:
+            break
+        r = requests.post(f"{API}/{session}",
+                          headers={"Authorization": f"OAuth {token}",
+                                   "file_offset": str(offset)},
+                          data=chunk, timeout=600)
+        payload = r.json()
+        if r.status_code in (200, 201) and payload.get("h"):
+            handle = payload["h"]
+            print(f"  [fb]   {100.0:5.1f}%")
+            break
+        if r.status_code not in (200, 201) or "error" in payload:
+            raise SystemExit(f"[x] chunk upload failed at offset {offset}: {json.dumps(payload)[:200]}")
+        prog = requests.get(f"{API}/{session}",
+                            headers={"Authorization": f"OAuth {token}"}, timeout=60).json()
+        nxt = int(prog.get("file_offset", offset + len(chunk)))
+        print(f"  [fb]   {min(nxt, size) / size * 100:5.1f}%")
+        if nxt <= offset:
+            raise SystemExit(f"[x] upload stalled at offset {offset}: {json.dumps(payload)[:200]}")
+        offset = nxt
+    if not handle:
+        raise SystemExit("[x] upload finished but no file handle returned")
+    print("  [fb] file handle ready - publishing on the Page ...")
 
-    # 4) finish
-    _post(url, {**base, "upload_session_id": session_id, "upload_phase": "finish",
-                "title": title[:250],
-                "description": (title + "\n\n" + desc)[:4900]})
-    print("  [fb] transfer finished - waiting for Facebook processing ...")
+    # 4) publish on the Page with the handle
+    published = _post_form(f"{VIDEO_API}/{page_id}/videos", {
+        "access_token": page_token,
+        "title": title[:250],
+        "description": (title + "\n\n" + desc)[:4900],
+        "fbuploader_video_file_chunk": handle})
+    video_id = published["id"]
+    print("  [fb] published - waiting for Facebook processing ...")
 
     # 5) poll status
     st: dict = {}
     for _ in range(20):
         time.sleep(6)
-        st = _graph(f"{API}/{video_id}", {**base, "fields": "status,permalink_url"})
+        st = _graph(f"{API}/{video_id}", {"access_token": page_token,
+                                          "fields": "status,permalink_url"})
         progress = str(st.get("status", {}).get("video_status", ""))
         print(f"  [fb]   status: {progress}")
         if progress in ("published", "ready", "processing_completed"):
