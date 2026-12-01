@@ -3,7 +3,9 @@
     python -m shorts.fb outputs/<workdir>/final.mp4
 
 Caption comes from the sibling script.json (shorts) or story.json (long).
-FB_PAGE_ID / FB_PAGE_TOKEN are repository Secrets. PUBLIC visibility.
+FB_PAGE_ID / FB_PAGE_TOKEN are repository Secrets (token = system user).
+The system-user token is exchanged for a PAGE token at runtime: publishing
+videos requires the Page token. PUBLIC visibility, always.
 """
 from __future__ import annotations
 
@@ -77,19 +79,29 @@ def main() -> int:
         print("  [fb] FB_PAGE_ID / FB_PAGE_TOKEN not set - skipping Facebook.")
         return 0
 
-    title, desc = _caption(video)
+    # 0) diagnostics: which permissions are granted on this token
+    perms = _graph(f"{API}/me/permissions", {"access_token": token}).get("data", [])
+    ok = {p["permission"] for p in perms if p.get("status") == "granted"}
+    print(f"  [fb] perms granted: {sorted(ok & {'pages_show_list', 'pages_read_engagement', 'pages_manage_posts'})}")
+
+    # 1) exchange the system-user token for a PAGE token (videos require it)
+    info = _graph(f"{API}/{page_id}", {"access_token": token, "fields": "name,access_token"})
+    page_token = info.get("access_token") or token
+    print(f"  [fb] page token ready for '{info.get('name', page_id)}'")
+
+    base = {"access_token": page_token}
     url = f"{API}/{page_id}/videos"
-    base = {"access_token": token}
     size = video.stat().st_size
+    title, desc = _caption(video)
     print(f"  [fb] uploading {video.name} ({size / 1048576:.1f} MB) to page {page_id}")
 
-    # 1) start
+    # 2) start
     started = _post(url, {**base, "upload_phase": "start", "file_size": str(size)})
     session_id = started["upload_session_id"]
     video_id = started["video_id"]
     print(f"  [fb] session {session_id} (video {video_id})")
 
-    # 2) transfer chunk by chunk
+    # 3) transfer chunk by chunk
     offset = int(started.get("start_offset", 0))
     with video.open("rb") as fh:
         while True:
@@ -103,13 +115,13 @@ def main() -> int:
             offset = int(res.get("end_offset", offset + len(chunk)))
             print(f"  [fb]   {min(offset, size) / size * 100:5.1f}%")
 
-    # 3) finish
+    # 4) finish
     _post(url, {**base, "upload_session_id": session_id, "upload_phase": "finish",
                 "title": title[:250],
                 "description": (title + "\n\n" + desc)[:4900]})
     print("  [fb] transfer finished - waiting for Facebook processing ...")
 
-    # 4) poll status
+    # 5) poll status
     st: dict = {}
     for _ in range(20):
         time.sleep(6)
