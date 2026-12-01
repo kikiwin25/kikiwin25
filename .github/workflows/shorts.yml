@@ -75,6 +75,16 @@ jobs:
           FINAL=$(ls -t outputs/*/final.mp4 | head -1)
           python -m shorts.tiktok "$FINAL"
 
+      - name: Cross-post to Facebook Page (best effort)
+        if: success() && github.event.inputs.dry_run != 'true'
+        continue-on-error: true
+        env:
+          FB_PAGE_ID: ${{ secrets.FB_PAGE_ID }}
+          FB_PAGE_TOKEN: ${{ secrets.FB_PAGE_TOKEN }}
+        run: |
+          FINAL=$(ls -t outputs/*/final.mp4 | head -1)
+          python -m shorts.fb "$FINAL"
+
       - name: Upload video artifact (downloadable from this run)
         if: always()
         uses: actions/upload-artifact@v4
