@@ -1,0 +1,34 @@
+name: Facebook upload test (no generation)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest   # ffmpeg is preinstalled
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install requests only (no heavy deps)
+        run: pip install requests
+
+      - name: Build tiny test video (no AI quota used)
+        run: |
+          mkdir -p outputs/fb_test
+          echo '{"title": "فيديو تجربة — سيُحذف", "description": "اختبار النشر التلقائي على صفحة قصص النور"}' > outputs/fb_test/script.json
+          ffmpeg -y -f lavfi -i testsrc=duration=20:size=720x1280:rate=30 -pix_fmt yuv420p outputs/fb_test/final.mp4
+
+      - name: Upload to Facebook Page
+        env:
+          FB_PAGE_ID: ${{ secrets.FB_PAGE_ID }}
+          FB_PAGE_TOKEN: ${{ secrets.FB_PAGE_TOKEN }}
+        run: |
+          python -m shorts.fb outputs/fb_test/final.mp4
