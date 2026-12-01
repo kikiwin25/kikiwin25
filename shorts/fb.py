@@ -6,8 +6,9 @@ Caption comes from the sibling script.json (shorts) or story.json (long).
 FB_PAGE_ID / FB_PAGE_TOKEN are repository Secrets (token = system user).
 Flow per the current Meta docs ("Publish with the Video API"):
   1. exchange the system-user token for a PAGE token
-  2. upload the file via the Resumable Upload API  -> file handle
-  3. publish it on the Page with the handle (graph-video host)
+  2. start an upload session:  POST /{app-id}/uploads
+  3. transfer the file chunk by chunk to /upload:<SESSION_ID>
+  4. publish it on the Page with the handle (graph-video host)
 PUBLIC visibility, always.
 """
 from __future__ import annotations
@@ -93,8 +94,8 @@ def main() -> int:
     title, desc = _caption(video)
     print(f"  [fb] uploading {video.name} ({size / 1048576:.1f} MB) via resumable API")
 
-    # 2) start an upload session (Resumable Upload API)
-    started = _graph(f"{API}/{app_id}/uploads", {
+    # 2) start an upload session (Resumable Upload API - POST per docs)
+    started = _post_form(f"{API}/{app_id}/uploads", {
         "access_token": token, "file_name": video.name,
         "file_length": str(size), "file_type": "video/mp4"})
     session = started["id"]          # "upload:<SESSION_ID>"
@@ -131,12 +132,16 @@ def main() -> int:
         raise SystemExit("[x] upload finished but no file handle returned")
     print("  [fb] file handle ready - publishing on the Page ...")
 
-    # 4) publish on the Page with the handle
-    published = _post_form(f"{VIDEO_API}/{page_id}/videos", {
-        "access_token": page_token,
-        "title": title[:250],
-        "description": (title + "\n\n" + desc)[:4900],
-        "fbuploader_video_file_chunk": handle})
+    # 4) publish on the Page with the handle (graph-video host, plain as fallback)
+    pub = {"access_token": page_token,
+           "title": title[:250],
+           "description": (title + "\n\n" + desc)[:4900],
+           "fbuploader_video_file_chunk": handle}
+    try:
+        published = _post_form(f"{VIDEO_API}/{page_id}/videos", pub)
+    except SystemExit:
+        print("  [fb] graph-video host refused - retrying on graph.facebook.com")
+        published = _post_form(f"{API}/{page_id}/videos", pub)
     video_id = published["id"]
     print("  [fb] published - waiting for Facebook processing ...")
 
