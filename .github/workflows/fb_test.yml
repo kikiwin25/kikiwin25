@@ -24,7 +24,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install requests + bundled ffmpeg (no AI quota used)
-        run: pip install requests imageio-ffmpeg
+        run: pip install requests requests-toolbelt imageio-ffmpeg
 
       - uses: actions/download-artifact@v4
         if: inputs.retry_dec02
