@@ -4,6 +4,13 @@ One API key (Google AI Studio) covers every AI step:
   - limits.gemini_text_model   -> topic + script + metadata  (JSON mode)
   - limits.gemini_tts_model    -> narration audio            (raw PCM)
   - limits.gemini_image_model  -> scene backgrounds          (image bytes)
+
+Model fallback chains (2026-12-02): free-tier keys get "503 high demand" on
+the newest text models at peak hours, and only 10 TTS requests/day/model.
+So text and TTS each walk a chain of models that this key really has
+(verified with the gemini_doctor workflow): when one model is overloaded,
+missing (404) or out of daily quota, the next one is used automatically.
+Optional config overrides: limits.gemini_text_fallbacks / gemini_tts_fallbacks.
 """
 from __future__ import annotations
 
@@ -26,6 +33,35 @@ def _is_retryable(exc: Exception) -> bool:
     return any(tok in s for tok in _RETRYABLE_TOKENS)
 
 
+# Text models listed by this key's ListModels (gemini_doctor, 2026-12-01).
+_TEXT_FALLBACKS = [
+    "gemini-3.5-flash",
+    "gemini-3.6-flash",
+    "gemini-flash-latest",
+    "gemini-3.1-flash-lite",
+    "gemini-2.5-flash-lite",
+    "gemini-flash-lite-latest",
+    "gemini-3.8-flash",
+]
+# TTS models where charon + Iapetus returned HTTP 200 (gemini_doctor).
+# Each model has its own free daily quota (10/day), so this also doubles
+# the daily TTS budget.
+_TTS_FALLBACKS = [
+    "gemini-3.8-flash-tts",
+    "gemini-3.8-flash-lite-tts",
+]
+
+
+def _is_dead_model(exc: Exception) -> bool:
+    s = str(exc).upper()
+    return "404" in s or "NOT_FOUND" in s or "NO LONGER AVAILABLE" in s
+
+
+def _is_daily_quota(exc: Exception) -> bool:
+    s = str(exc).upper().replace("_", "")
+    return "PERDAY" in s
+
+
 def with_retries(fn: Callable[[], T], attempts: int = 6, what: str = "api call") -> T:
     """Retry transient API errors patiently.
 
@@ -39,7 +75,8 @@ def with_retries(fn: Callable[[], T], attempts: int = 6, what: str = "api call")
             return fn()
         except Exception as exc:  # noqa: BLE001 — deliberately broad
             last = exc
-            if not _is_retryable(exc) or i == attempts - 1:
+            if (not _is_retryable(exc) or i == attempts - 1
+                    or _is_daily_quota(exc) or _is_dead_model(exc)):
                 raise
             wait = min(10.0 * (2 ** i) + random.random() * 3, 90.0)
             print(f"    [retry] {what} failed ({str(exc)[:120]}) — retrying in {wait:.0f}s "
@@ -84,12 +121,59 @@ class Gemini:
         # image-model memoization: remember what works, skip what doesn't
         self._image_ok: tuple[str, str] | None = None
         self._image_skip: set[tuple[str, str]] = set()
+        # text/TTS chain memoization (same idea as images)
+        self._chain_ok: dict[str, str] = {}
+        self._chain_skip: set[str] = set()
+
+    # ---------------------------------------------------------- model chains
+    def _chain(self, kind: str, primary: str, defaults: list[str]) -> list[str]:
+        extra = self.limits.get(f"gemini_{kind}_fallbacks") or defaults
+        order: list[str] = []
+        for m in [self._chain_ok.get(kind, ""), primary, *extra]:
+            if m and m not in order:
+                order.append(m)
+        return order
+
+    def _run_chain(self, kind: str, primary: str, defaults: list[str],
+                   make_call: Callable[[str], T]) -> T:
+        """Try each model of the chain; remember the one that works.
+
+        Per model: 3 quick attempts (~30 s) for transient errors, then move on.
+        404 / no-longer-available / daily-quota models are skipped for the rest
+        of the run. Two full rounds (60 s pause between) before giving up.
+        """
+        errors: list[str] = []
+        for rnd in range(2):
+            for m in self._chain(kind, primary, defaults):
+                if m in self._chain_skip:
+                    continue
+                try:
+                    out = with_retries(lambda m=m: make_call(m), attempts=3,
+                                       what=f"{m} {kind}")
+                    if self._chain_ok.get(kind) != m:
+                        print(f"    [model] {kind} -> {m}")
+                    self._chain_ok[kind] = m
+                    return out
+                except Exception as exc:  # noqa: BLE001 — try next model
+                    errors.append(f"{m}: {str(exc)[:110]}")
+                    if self._chain_ok.get(kind) == m:
+                        self._chain_ok.pop(kind, None)
+                    if _is_dead_model(exc) or _is_daily_quota(exc):
+                        self._chain_skip.add(m)
+                        why = "daily quota used up" if _is_daily_quota(exc) else "not available"
+                        print(f"    [fallback] {m} {why} -> next model")
+                    else:
+                        print(f"    [fallback] {m} failed ({str(exc)[:80]}) -> next model")
+            if rnd == 0:
+                print(f"    [fallback] every {kind} model failed — waiting 60s, one more round")
+                time.sleep(60)
+        raise GeminiError(f"all {kind} models failed:\n  " + "\n  ".join(errors[-12:]))
 
     # ------------------------------------------------------------- text/JSON
     def json_text(self, prompt: str, temperature: float = 1.0) -> dict:
-        model = self.limits["gemini_text_model"]
+        primary = self.limits["gemini_text_model"]
 
-        def call() -> str:
+        def call(model: str) -> str:
             resp = self.client.models.generate_content(
                 model=model,
                 contents=prompt,
@@ -103,15 +187,15 @@ class Gemini:
                 raise GeminiError("empty response from text model")
             return text
 
-        return parse_json_loose(with_retries(call, what=f"{model} text"))
+        return parse_json_loose(self._run_chain("text", primary, _TEXT_FALLBACKS, call))
 
     # ------------------------------------------------------------------- TTS
     def tts_pcm(self, text: str, voice: str, style: str) -> tuple[bytes, int]:
         """Return (raw PCM 16-bit mono bytes, sample_rate)."""
-        model = self.limits["gemini_tts_model"]
+        primary = self.limits["gemini_tts_model"]
         contents = f"{style}: {text}" if style else text
 
-        def call():
+        def call(model: str):
             resp = self.client.models.generate_content(
                 model=model,
                 contents=contents,
@@ -131,7 +215,7 @@ class Gemini:
                     return inline.data, inline.mime_type or ""
             raise GeminiError("TTS returned no audio")
 
-        data, mime = with_retries(call, what=f"{model} tts")
+        data, mime = self._run_chain("tts", primary, _TTS_FALLBACKS, call)
         m = re.search(r"rate=(\d+)", mime)
         return data, int(m.group(1)) if m else 24000
 
