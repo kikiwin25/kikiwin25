@@ -13,3 +13,4 @@ PyYAML>=6.0
 python-dotenv>=1.0
 # NOTE: ffmpeg is NOT a pip package. GitHub runners have it preinstalled.
 # Locally: install ffmpeg (apt/brew/choco) or run:  pip install imageio-ffmpeg
+requests-toolbelt>=1.0
