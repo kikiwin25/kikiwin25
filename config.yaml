@@ -65,7 +65,11 @@ music:
   volume: 0.08
 
 limits:
-  gemini_text_model: "gemini-3.8-flash-lite"   # lite = same family, less crowded (3.8-flash = 503 high demand at peak)
+  # Text model for script generation. History: 2.5-flash blocked for new
+  # accounts (404); 3.8-flash = 503 high demand at US peak; 3.8-flash-lite
+  # does NOT exist as a text model (404). 3.7-flash = current gen, verified
+  # in this key's model list, far less crowded than 3.8.
+  gemini_text_model: "gemini-3.7-flash"
   gemini_image_model: "gemini-2.5-flash-image"
   gemini_tts_model: "gemini-2.5-flash-preview-tts"
   max_images: 3
