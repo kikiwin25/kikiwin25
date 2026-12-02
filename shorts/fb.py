@@ -7,7 +7,7 @@ FB_PAGE_ID / FB_PAGE_TOKEN are repository Secrets (token = system user).
 Flow per the current Meta docs ("Publish with the Video API"):
   1. exchange the system-user token for a PAGE token
   2. start an upload session:  POST /{app-id}/uploads
-  3. transfer the file chunk by chunk to /upload:<SESSION_ID>
+  3. stream the complete file to /upload:<SESSION_ID>
   4. publish it on the Page with the handle (graph-video host)
 PUBLIC visibility, always.
 """
@@ -20,7 +20,6 @@ import requests
 
 API = "https://graph.facebook.com/v23.0"
 VIDEO_API = "https://graph-video.facebook.com/v23.0"
-CHUNK = 8 * 1024 * 1024   # 8 MB per transfer request
 TRIES = 3
 WAIT = 3
 
@@ -99,37 +98,17 @@ def main() -> int:
         "access_token": token, "file_name": video.name,
         "file_length": str(size), "file_type": "video/mp4"})
     session = started["id"]          # "upload:<SESSION_ID>"
-    print(f"  [fb] session {session}")
-
-    # 3) transfer the file, chunk after chunk
-    handle = ""
-    offset = 0
-    while True:
-        with video.open("rb") as fh:
-            fh.seek(offset)
-            chunk = fh.read(CHUNK)
-        if not chunk:
-            break
-        r = requests.post(f"{API}/{session}",
-                          headers={"Authorization": f"OAuth {token}",
-                                   "file_offset": str(offset)},
-                          data=chunk, timeout=600)
-        payload = r.json()
-        if r.status_code in (200, 201) and payload.get("h"):
-            handle = payload["h"]
-            print(f"  [fb]   {100.0:5.1f}%")
-            break
-        if r.status_code not in (200, 201) or "error" in payload:
-            raise SystemExit(f"[x] chunk upload failed at offset {offset}: {json.dumps(payload)[:200]}")
-        prog = requests.get(f"{API}/{session}",
-                            headers={"Authorization": f"OAuth {token}"}, timeout=60).json()
-        nxt = int(prog.get("file_offset", offset + len(chunk)))
-        print(f"  [fb]   {min(nxt, size) / size * 100:5.1f}%")
-        if nxt <= offset:
-            raise SystemExit(f"[x] upload stalled at offset {offset}: {json.dumps(payload)[:200]}")
-        offset = nxt
-    if not handle:
-        raise SystemExit("[x] upload finished but no file handle returned")
+    # The initial request must match the file_length declared above. Passing
+    # the open file streams it without loading the whole video into memory.
+    with video.open("rb") as fh:
+        response = requests.post(f"{API}/{session}",
+                                 headers={"Authorization": f"OAuth {token}", "file_offset": "0"},
+                                 data=fh, timeout=600)
+    payload = response.json()
+    handle = payload.get("h")
+    if not response.ok or not handle:
+        raise SystemExit(f"[x] Facebook file transfer failed (HTTP {response.status_code}): "
+                         f"{json.dumps(payload.get('error') or payload.get('debug_info') or 'no file handle')[:200]}")
     print("  [fb] file handle ready - publishing on the Page ...")
 
     # 4) publish on the Page with the handle (graph-video host, plain as fallback)
@@ -158,8 +137,14 @@ def main() -> int:
         if progress in ("error", "not_authorized", "processing_error"):
             raise SystemExit(f"[x] Facebook rejected the video: {progress}")
 
+    else:
+        raise SystemExit(f"Facebook accepted video {video_id}, but processing is not confirmed; do not retry blindly.")
+
     link = st.get("permalink_url") or ""
     print(f"  OK Facebook: https://www.facebook.com/{page_id}/videos/{video_id} {link}")
+    if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(summary, "a", encoding="utf-8") as out:
+            print(f"Facebook video: https://www.facebook.com/{page_id}/videos/{video_id}", file=out)
     return 0
 
 

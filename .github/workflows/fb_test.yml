@@ -2,8 +2,14 @@ name: Facebook upload test (no generation)
 
 on:
   workflow_dispatch:
+    inputs:
+      retry_dec02:
+        description: Publish original Dec 2 Short instead of test clip
+        type: boolean
+        default: false
 
 permissions:
+  actions: read
   contents: read
 
 jobs:
@@ -20,7 +26,16 @@ jobs:
       - name: Install requests + bundled ffmpeg (no AI quota used)
         run: pip install requests imageio-ffmpeg
 
+      - uses: actions/download-artifact@v4
+        if: inputs.retry_dec02
+        with:
+          github-token: ${{ github.token }}
+          run-id: 46870876689
+          name: short-video
+          path: outputs
+
       - name: Build tiny test video
+        if: ${{ !inputs.retry_dec02 }}
         run: |
           mkdir -p outputs/fb_test
           echo '{"title": "فيديو تجربة — سيُحذف", "description": "اختبار النشر التلقائي على صفحة قصص النور"}' > outputs/fb_test/script.json
@@ -32,4 +47,11 @@ jobs:
           FB_PAGE_ID: ${{ secrets.FB_PAGE_ID }}
           FB_PAGE_TOKEN: ${{ secrets.FB_PAGE_TOKEN }}
         run: |
-          python -m shorts.fb outputs/fb_test/final.mp4
+          : "${FB_PAGE_ID:?missing Facebook Page ID}" "${FB_PAGE_TOKEN:?missing Facebook token}"
+          file=outputs/fb_test/final.mp4
+          if [[ "${{ inputs.retry_dec02 }}" == true ]]; then
+            file=outputs/2026-12-02_1126_short/final.mp4
+            test -s "$file"
+            jq -e --arg f "$file" '.videos[] | select(.file == $f) | {title, description: .topic}' state/published.json > "$(dirname "$file")/script.json"
+          fi
+          python -m shorts.fb "$file"
