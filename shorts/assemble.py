@@ -102,7 +102,7 @@ def _concat(ffmpeg: str, scenes: list[Path], workdir: Path) -> Path:
     return silent
 
 
-def _mux(ffmpeg: str, silent: Path, narration: Path, subs: Path, workdir: Path,
+def _mux(ffmpeg: str, silent: Path, narration: Path, workdir: Path,
          cfg: dict) -> Path:
     final = workdir / "final.mp4"
     music_cfg = cfg.get("music", {})
@@ -112,17 +112,7 @@ def _mux(ffmpeg: str, silent: Path, narration: Path, subs: Path, workdir: Path,
         print(f"  [warn] music enabled but {music_path} missing — skipping music")
         music_path = None
 
-    # ass filter + bundled repo fonts (e.g. Arabic captions with Almarai),
-    # then the tpad safety net: freeze the last frame rather than let the
-    # video end before the narration.
-    ass_filter = f"ass={subs.name}"
-    repo_fonts = workdir.parent.parent / "fonts"
-    if repo_fonts.is_dir():
-        import os
-
-        rel = os.path.relpath(repo_fonts, workdir)
-        ass_filter = f"ass={subs.name}:fontsdir={rel}"
-    vf_chain = f"{ass_filter},tpad=stop_mode=clone:stop_duration={TPAD_SAFETY_S}"
+    vf_chain = f"tpad=stop_mode=clone:stop_duration={TPAD_SAFETY_S}"
 
     common = ["-map", "0:v", "-map", "[a]", "-vf", vf_chain,
               "-c:v", "libx264", "-preset", "medium", "-crf", "19",
@@ -152,10 +142,6 @@ def render(workdir: Path, narration: Path, narration_len_s: float,
     res = list(cfg["video"].get("resolution") or [W, H])
     w, h = int(res[0]), int(res[1])
 
-    subs = workdir / "subs.ass"
-    if not subs.exists():
-        raise SystemExit("[✗] subs.ass missing — captions step did not run.")
-
     total_frames = max(fps, round(narration_len_s * fps))
     # backgrounds may be stock video clips (bg_*.mp4) or images (bg_*.png)
     bgs = sorted(workdir.glob("bg_*.mp4")) + sorted(workdir.glob("bg_*.png"))
@@ -176,8 +162,8 @@ def render(workdir: Path, narration: Path, narration_len_s: float,
         print(f"  [render] scene {i + 1}/{n_scenes} ({frames / fps:.1f}s, {kind})")
 
     silent = _concat(ffmpeg, scenes, workdir)
-    print("  [render] scenes concatenated, muxing audio + captions ...")
-    final = _mux(ffmpeg, silent, narration, subs, workdir, cfg)
+    print("  [render] scenes concatenated, muxing audio ...")
+    final = _mux(ffmpeg, silent, narration, workdir, cfg)
     size_mb = final.stat().st_size / 1e6
     print(f"  [render] DONE -> {final}  ({size_mb:.1f} MB)")
     return final

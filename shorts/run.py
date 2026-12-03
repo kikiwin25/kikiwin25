@@ -14,7 +14,6 @@ import sys
 import wave
 from pathlib import Path
 
-from .captions import build_ass
 from .config import (
     env,
     load_config,
@@ -86,10 +85,8 @@ def _selftest(cfg: dict, out_dir: Path) -> int:
     total = t + TAIL_S
 
     build_backgrounds(None, script, workdir, cfg)
-    (workdir / "subs.ass").write_text(build_ass(timings, cfg), encoding="utf-8")
     final = render(workdir, narration, total, timings, cfg)
     print(f"\n✅ Self-test passed. Watch it: {final}")
-    print("   (Captions should karaoke-highlight in sync with the beeps.)")
     return 0
 
 
@@ -134,11 +131,6 @@ def main(argv: list[str] | None = None) -> int:
     # 3 — visuals ----------------------------------------------------------
     print("\n[3/6] Creating scene visuals ...")
     build_backgrounds(gem, script, workdir, cfg)
-
-    # 4 — captions ---------------------------------------------------------
-    print("\n[4/6] Timing karaoke captions ...")
-    (workdir / "subs.ass").write_text(build_ass(timings, cfg), encoding="utf-8")
-    print(f"  subs.ass written ({len(timings)} lines)")
 
     # 5 — render -----------------------------------------------------------
     print("\n[5/6] Rendering the video (ffmpeg) ...")
