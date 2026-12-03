@@ -25,7 +25,6 @@ import wave
 from pathlib import Path
 
 from .assemble import render
-from .captions import build_ass
 from .config import (
     env,
     load_config,
@@ -166,11 +165,6 @@ def main(argv: list[str] | None = None) -> int:
     # 3 — visuals -----------------------------------------------------------
     print("\n[3/6] Fetching real documentary visuals (Pexels, one scene per chapter) ...")
     build_backgrounds(gem, story, workdir, c)
-
-    # 4 — captions ----------------------------------------------------------
-    print("\n[4/6] Timing karaoke captions ...")
-    (workdir / "subs.ass").write_text(build_ass(timings, c), encoding="utf-8")
-    print(f"  subs.ass written ({len(timings)} lines)")
 
     # 5 — render ------------------------------------------------------------
     print("\n[5/6] Rendering ~15 min of video (the slow step, relax) ...")
