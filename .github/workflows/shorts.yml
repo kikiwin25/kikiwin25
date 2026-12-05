@@ -2,12 +2,12 @@ name: YouTube Shorts automation
 
 on:
   schedule:
-    # Local start times; GitHub runner queues may delay publication.
-    - cron: "0 15 * * *"
+    # Preparation only; platforms schedule visibility in Morocco local time.
+    - cron: "17 3 * * *"
       timezone: Africa/Casablanca
-    - cron: "0 18 * * *"
+    - cron: "17 6 * * *"
       timezone: Africa/Casablanca
-    - cron: "30 20 * * *"
+    - cron: "17 9 * * *"
       timezone: Africa/Casablanca
   workflow_dispatch:
     inputs:
@@ -24,6 +24,9 @@ concurrency:
   group: shorts
   cancel-in-progress: false
 
+env:
+  PUBLICATION_SLOTS: short
+
 permissions:
   contents: write   # needed to commit the state/ publish log back
 
@@ -33,6 +36,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
 
       - uses: actions/setup-python@v5
         with:
