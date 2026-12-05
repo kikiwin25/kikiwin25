@@ -9,6 +9,7 @@ Upload the MP4 as multipart source directly to the Page video endpoint.
 from __future__ import annotations
 
 import json, os, sys, time
+from datetime import datetime
 from pathlib import Path
 
 import requests
@@ -71,9 +72,16 @@ def main() -> int:
     size = video.stat().st_size
     title, desc = _caption(video)
     print(f"  [fb] uploading {video.name} ({size / 1048576:.1f} MB) directly to Page")
+    publication = {"published": "true"}
+    if os.environ.get("PUBLICATION_SLOTS"):
+        stamp = video.with_suffix(".publish-at").read_text().strip()
+        target = int(datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp())
+        if target < time.time() + 600:
+            raise SystemExit("Facebook slot too close or expired; not posting publicly")
+        publication = {"published": "false", "scheduled_publish_time": str(target)}
     with video.open("rb") as fh:
         body = MultipartEncoder(fields={"source": (video.name, fh, "video/mp4"),
-                                        "title": title[:250], "published": "true",
+                                        "title": title[:250], **publication,
                                         "description": (title + "\n\n" + desc)[:4900]})
         response = requests.post(f"{VIDEO_API}/{page_id}/videos", data=body,
                                  headers={"Authorization": f"Bearer {page_token}",
