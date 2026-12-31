@@ -3356,6 +3356,17 @@
       "privacy": "private",
       "publishAt": "2026-12-31T20:30:00Z",
       "file": "outputs/2026-12-31_1107_short/final.mp4"
+    },
+    {
+      "date": "2026-12-31",
+      "format": "long",
+      "topic": "اختراق طليحة بن خويلد لمعسكر الفرس في القادسية",
+      "title": "ليلة اقتحم فيها فارس واحد معسكر ستين ألف مقاتل",
+      "video_id": "GHC6aSFC5EI",
+      "url": "https://www.youtube.com/watch?v=GHC6aSFC5EI",
+      "privacy": "private",
+      "publishAt": "2026-12-31T19:00:00Z",
+      "minutes": 18.6
     }
   ]
 }
