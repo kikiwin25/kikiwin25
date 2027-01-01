@@ -3397,6 +3397,17 @@
       "privacy": "private",
       "publishAt": "2027-01-01T20:30:00Z",
       "file": "outputs/2027-01-01_1113_short/final.mp4"
+    },
+    {
+      "date": "2027-01-01",
+      "format": "long",
+      "topic": "الزبير بن العوام وحصار حصن بابليون",
+      "title": "كيف أسقط رجل واحد أمنع حصون الروم في مصر؟",
+      "video_id": "AOm-ShxGjmo",
+      "url": "https://www.youtube.com/watch?v=AOm-ShxGjmo",
+      "privacy": "private",
+      "publishAt": "2027-01-01T19:00:00Z",
+      "minutes": 16.5
     }
   ]
 }
